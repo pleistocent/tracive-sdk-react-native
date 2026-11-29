@@ -6,6 +6,7 @@ import { decodeQrisDetails, type QrisDetails } from '../model/QrisDetails';
 import { decodeRightOfReply, type RightOfReply } from '../model/RightOfReply';
 import { toYearMonth } from '../model/yearMonth';
 import { CheckCacheError } from './CheckCacheError';
+import type { CheckCacheKey } from './CheckCacheKey';
 
 /**
  * The persisted projection of a result. Instants become epoch milliseconds, because a JSON date
@@ -151,6 +152,10 @@ export function decodeTransactionRecord(json: string): CheckResult {
  * A value already in the past is returned as-is rather than clamped forward: an entry that was
  * born stale must read as stale, not enjoy a moment of validity.
  */
-export function expiresAtMsFor(policy: CachePolicy, result: CheckResult): number {
-  return result.fetchedAt.getTime() + CachePolicy.effectiveTtlSeconds(policy, result) * 1000;
+export function expiresAtMsFor(
+  policy: CachePolicy,
+  result: CheckResult,
+  key?: CheckCacheKey,
+): number {
+  return result.fetchedAt.getTime() + CachePolicy.effectiveTtlSeconds(policy, result, key) * 1000;
 }

@@ -121,12 +121,12 @@ export class PersistentCheckCache implements CheckCache {
       return undefined;
     }
 
-    return CachePolicy.isFresh(this.policy, result, this.#clock.nowMs()) ? result : undefined;
+    return CachePolicy.isFresh(this.policy, result, this.#clock.nowMs(), key) ? result : undefined;
   }
 
   async write(result: CheckResult, key: CheckCacheKey): Promise<void> {
     if (!this.policy.enabled) return;
-    if (CachePolicy.effectiveTtlSeconds(this.policy, result) <= 0) {
+    if (CachePolicy.effectiveTtlSeconds(this.policy, result, key) <= 0) {
       // The row is DELETED, not merely left unwritten. A host that zeroes a tier's TTL is saying
       // "do not keep this kind of answer", and returning without touching the store would honour
       // that for the new answer while leaving an older HIGH verdict readable from disk for the
@@ -147,7 +147,7 @@ export class PersistentCheckCache implements CheckCache {
         keyHex: key.hex,
         payload,
         fetchedAtMs: cacheable.fetchedAt.getTime(),
-        expiresAtMs: expiresAtMsFor(this.policy, cacheable),
+        expiresAtMs: expiresAtMsFor(this.policy, cacheable, key),
       }),
     );
     await this.#enforceMaxEntries();

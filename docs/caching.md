@@ -95,6 +95,12 @@ removes that dependency entirely.
 | `CAUTION`  | 24 hours    |
 | `NONE`     | 1 hour      |
 
+A QRIS result lasts 24 hours at most, whatever its tier, so a report withdrawn after the merchant's
+appeal or a new reply from the owner reaches the app within a day. You may lower it
+(`CachePolicy.create({ qrisMaxTtlSeconds: 21_600 })`); a value above 24 hours counts as 24 hours. A
+tier that is already shorter, such as `NONE`, keeps its own TTL. A store of your own applies the cap
+by passing the `CheckCacheKey` to `CachePolicy.isFresh` and `CachePolicy.effectiveTtlSeconds`.
+
 These numbers are the whole of the policy. Nothing in a response can change them: the backend used
 to be able to send a `cacheTtlSeconds` that replaced the tier default, which duplicated the ladder
 above on the server, so it is gone. A `cacheTtlSeconds` still arriving from a proxy is an unknown
@@ -201,14 +207,14 @@ is a cache hit: no request, no credit, and `writeTransactionCheck` called a seco
 transfer's id. Both details get a card, and the second one's `origin` is `'CACHE'`, which is how your
 UI knows that transfer spent nothing.
 
-|                               | `write` / `read`              | `writeTransactionCheck` / `readTransactionCheck`           |
-| ----------------------------- | ----------------------------- | ---------------------------------------------------------- |
-| Keyed on                      | the identifier                | your transaction id, hashed, under a `txn:` prefix         |
-| Lifetime                      | tier TTL, 1 hour to 30 days   | `transactionCheckRetentionSeconds`, 90 days by default     |
-| Overwritten by a later check  | yes                           | no                                                         |
-| `origin` on read              | rewritten to `'CACHE'`        | kept as recorded                                           |
-| `checkId`, `billing`          | dropped                       | kept — this record _is_ that one call                      |
-| `topChronologies`, `comments` | dropped                       | dropped                                                    |
+|                               | `write` / `read`                                          | `writeTransactionCheck` / `readTransactionCheck`       |
+| ----------------------------- | --------------------------------------------------------- | ------------------------------------------------------ |
+| Keyed on                      | the identifier                                            | your transaction id, hashed, under a `txn:` prefix     |
+| Lifetime                      | tier TTL, 1 hour to 30 days (24 hours at most for a QRIS) | `transactionCheckRetentionSeconds`, 90 days by default |
+| Overwritten by a later check  | yes                                                       | no                                                     |
+| `origin` on read              | rewritten to `'CACHE'`                                    | kept as recorded                                       |
+| `checkId`, `billing`          | dropped                                                   | kept — this record _is_ that one call                  |
+| `topChronologies`, `comments` | dropped                                                   | dropped                                                |
 
 Both kinds of row live in one store. A cache key is 64 hex characters and `:` is not one of them, so
 a `txn:`-prefixed key cannot collide — which is what lets them share a table without a `kind` column.

@@ -426,6 +426,9 @@ const result = await client.checkScammer(query);
   and **`result.rightOfReply`** when the QRIS owner has replied to the reports. Show `text` below the
   warning, exactly as written, and do not translate it: `language` says what it is written in. Both
   come back on `minimal` and `full`, and both are kept in the cache.
+- **A cached QRIS result lasts 24 hours at most**, whatever its tier, so a report withdrawn after an
+  appeal or a new reply from the owner reaches your app within a day. `qrisMaxTtlSeconds` in
+  `CachePolicy` can shorten that, never lengthen it.
 
 **There is no `domain()` builder**, and this is deliberate rather than an omission. The Tracive API
 indexes exactly six identifier types, so a domain key would match nothing and the miss would still

@@ -31,6 +31,11 @@ one-line migration.
   levels. Show `rightOfReply.text` below the warning, as written and untranslated. `criteria` is a
   `QrisCriteria`, an open union, so a value this version does not know is carried through. Both are
   kept in the encrypted cache and in transaction records; a row written by 0.2.x still reads.
+- **A cached QRIS result expires after 24 hours at most**, whatever its tier, so a report withdrawn
+  after an appeal or a new reply from the owner reaches the app within a day. The new optional
+  `CachePolicy.qrisMaxTtlSeconds` can shorten that, never lengthen it. `CachePolicy.isFresh` and
+  `CachePolicy.effectiveTtlSeconds` take the `CheckCacheKey` as an optional last argument to apply
+  the cap.
 - The example app checks a QRIS: a preset with the sandbox's test QR, and one with an NMID whose
   owner has replied.
 

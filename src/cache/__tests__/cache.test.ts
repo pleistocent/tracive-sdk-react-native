@@ -6,10 +6,11 @@ import { toCacheableCopy, type CheckResult } from '../../model/CheckResult';
 import type { RiskTier } from '../../model/enums';
 import { AesGcmCacheCipher } from '../CacheCipher';
 import { InMemoryCacheKeyStore } from '../CacheKeyStore';
-import { InMemoryCheckCache, NoOpCheckCache } from '../CheckCache';
+import { InMemoryCheckCache, NoOpCheckCache, type CheckCache } from '../CheckCache';
 import { CheckCacheError, isCheckCacheError } from '../CheckCacheError';
 import { CheckCacheKey } from '../CheckCacheKey';
 import { PersistentCheckCache } from '../PersistentCheckCache';
+import { TraciveQuery } from '../../query/TraciveQuery';
 
 const KEY = CheckCacheKey.fromSearchQueryIndex('PHONE_+6281234567891');
 const OTHER_KEY = CheckCacheKey.fromSearchQueryIndex('PHONE_+6281234567892');
@@ -375,6 +376,81 @@ describe('PersistentCheckCache', () => {
       clock: new FakeClock(),
     });
     expect(cache.policy).toBe(CachePolicy.default);
+  });
+});
+
+describe('a QRIS result lasts 24 hours at most', () => {
+  const DAY_MS = 86_400 * 1000;
+  const QRIS_BY_NMID = CheckCacheKey.fromQuery(TraciveQuery.qrisNmid('ID1020000000033'));
+  const QRIS_BY_PAN = CheckCacheKey.fromQuery(TraciveQuery.qrisPan('936000140000000033'));
+
+  function persistent(clock: FakeClock, policy: CachePolicy = CachePolicy.default) {
+    const store = new FakeCheckCacheStore();
+    const cache = new PersistentCheckCache({
+      store,
+      keyStore: new InMemoryCacheKeyStore({ random: fixedRandom() }),
+      clock,
+      policy,
+      cipher: new AesGcmCacheCipher({ dataKey: new Uint8Array(32).fill(3), random: fixedRandom() }),
+    });
+    return { cache, store };
+  }
+
+  type Build = (clock: FakeClock, policy: CachePolicy) => CheckCache;
+  const builds: [string, Build][] = [
+    ['InMemoryCheckCache', (clock, policy) => new InMemoryCheckCache({ clock, policy })],
+    ['PersistentCheckCache', (clock, policy) => persistent(clock, policy).cache],
+  ];
+
+  async function expectLifetime(
+    build: Build,
+    key: CheckCacheKey,
+    riskTier: RiskTier,
+    lifetimeMs: number,
+    policy: CachePolicy = CachePolicy.default,
+  ): Promise<void> {
+    const clock = new FakeClock();
+    const cache = build(clock, policy);
+    await cache.write(result({ riskTier }), key);
+    clock.advance(lifetimeMs - 1);
+    expect(await cache.read(key)).toBeDefined();
+    clock.advance(1);
+    expect(await cache.read(key)).toBeUndefined();
+  }
+
+  describe.each(builds)('%s', (_name, build) => {
+    it.each(['HIGH', 'ELEVATED'] as const)('expires a %s QRIS after 24 h', async (tier) => {
+      await expectLifetime(build, QRIS_BY_NMID, tier, DAY_MS);
+      await expectLifetime(build, QRIS_BY_PAN, tier, DAY_MS);
+    });
+
+    it('keeps a shorter tier TTL', async () => {
+      await expectLifetime(build, QRIS_BY_NMID, 'NONE', 3_600 * 1000);
+    });
+
+    it('lets a host shorten the cap but not lengthen it', async () => {
+      const shorter = CachePolicy.create({ qrisMaxTtlSeconds: 6 * 3_600 });
+      const longer = CachePolicy.create({ qrisMaxTtlSeconds: 2 * 86_400 });
+      await expectLifetime(build, QRIS_BY_NMID, 'HIGH', 6 * 3_600 * 1000, shorter);
+      await expectLifetime(build, QRIS_BY_NMID, 'HIGH', DAY_MS, longer);
+    });
+  });
+
+  it('leaves a HIGH phone result at 30 days, and stores the QRIS row with a 24 h expiry', async () => {
+    const clock = new FakeClock();
+    const { cache, store } = persistent(clock);
+    await cache.write(result({ riskTier: 'HIGH' }), QRIS_BY_NMID);
+    await cache.write(result({ riskTier: 'HIGH' }), KEY);
+
+    clock.advance(DAY_MS);
+    expect(await cache.prune()).toBe(1);
+    expect(store.rows.has(QRIS_BY_NMID.hex)).toBe(false);
+    expect(await cache.read(KEY)).toBeDefined();
+
+    clock.advance(29 * DAY_MS - 1);
+    expect(await cache.read(KEY)).toBeDefined();
+    clock.advance(1);
+    expect(await cache.read(KEY)).toBeUndefined();
   });
 });
 
