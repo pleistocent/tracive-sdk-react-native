@@ -6,7 +6,7 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.3.0]
+## [0.3.0] — 2026-12-02
 
 ### Changed
 
@@ -24,5 +24,6 @@ First release.
 - `ReportDraft`, with `problems()` and the idempotency key that stops a retry filing twice.
 - An Expo config plugin.
 
-[Unreleased]: https://github.com/pleistocent/tracive-sdk-react-native/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/pleistocent/tracive-sdk-react-native/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/pleistocent/tracive-sdk-react-native/releases/tag/v0.3.0
 [0.2.2]: https://github.com/pleistocent/tracive-sdk-react-native/releases/tag/v0.2.2

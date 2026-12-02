@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.3.0]
+## [0.3.0] — 2026-12-02
 
 **QRIS checks, and one breaking change: `QueryKind` is now an open union.** See Changed for the
 one-line migration.
@@ -897,7 +897,8 @@ First implementation. Not published to npm, and written before the Tracive API w
 - No native code, no autolinking, no podspec.
 - There is no API key in this surface, in either mode.
 
-[Unreleased]: https://github.com/pleistocent/tracive-sdk-react-native/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/pleistocent/tracive-sdk-react-native/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/pleistocent/tracive-sdk-react-native/releases/tag/v0.3.0
 [0.2.2]: https://github.com/pleistocent/tracive-sdk-react-native/releases/tag/v0.2.2
 [0.2.1]: https://github.com/pleistocent/tracive-sdk-react-native/releases/tag/v0.2.1
 [0.2.0]: https://github.com/pleistocent/tracive-sdk-react-native/releases/tag/v0.2.0
