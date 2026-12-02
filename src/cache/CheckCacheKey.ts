@@ -54,22 +54,28 @@ export function transactionRowKey(transactionId: string): string {
 
 export class CheckCacheKey {
   readonly hex: string;
+  /** Whether the folded key was a QRIS one, which caps its TTL in `CachePolicy`. Never stored. */
+  readonly isQris: boolean;
 
-  private constructor(hex: string) {
+  private constructor(hex: string, isQris: boolean) {
     this.hex = hex;
+    this.isQris = isQris;
   }
 
   static fromQuery(query: TraciveQuery): CheckCacheKey {
-    return new CheckCacheKey(sha256HexOfString(query.searchQueryIndex));
+    return CheckCacheKey.fromSearchQueryIndex(query.searchQueryIndex);
   }
 
   static fromSearchQueryIndex(searchQueryIndex: string): CheckCacheKey {
-    return new CheckCacheKey(sha256HexOfString(searchQueryIndex));
+    return new CheckCacheKey(
+      sha256HexOfString(searchQueryIndex),
+      searchQueryIndex.startsWith('QRIS_'),
+    );
   }
 
   /** `undefined` unless the input is exactly 64 lowercase hex characters. */
   static fromHex(hex: string): CheckCacheKey | undefined {
-    return HEX_64.test(hex) ? new CheckCacheKey(hex) : undefined;
+    return HEX_64.test(hex) ? new CheckCacheKey(hex, false) : undefined;
   }
 
   toString(): 'CheckCacheKey(<redacted>)' {

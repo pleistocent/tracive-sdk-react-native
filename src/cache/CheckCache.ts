@@ -180,7 +180,7 @@ export class InMemoryCheckCache implements CheckCache {
 
   write(result: CheckResult, key: CheckCacheKey): Promise<void> {
     if (!this.policy.enabled) return Promise.resolve();
-    const ttlSeconds = CachePolicy.effectiveTtlSeconds(this.policy, result);
+    const ttlSeconds = CachePolicy.effectiveTtlSeconds(this.policy, result, key);
     if (ttlSeconds <= 0) {
       // Deleted rather than skipped, for the reason spelled out in `PersistentCheckCache.write`.
       this.#entries.delete(key.hex);

@@ -1,3 +1,4 @@
+import type { CheckCacheKey } from '../cache/CheckCacheKey';
 import type { CheckResult } from './CheckResult';
 import type { RiskTier } from './enums';
 
@@ -46,7 +47,19 @@ export interface CachePolicy {
    *
    */
   readonly transactionCheckRetentionSeconds: number;
+  /**
+   * The longest a QRIS result is kept, whatever its tier. Anything above 24 hours, and `undefined`,
+   * counts as 24 hours: a host may shorten this, never lengthen it.
+   *
+   * Tracive's partner terms keep a QRIS result on a device for at most a day, so that a report
+   * withdrawn after the merchant's appeal, or a new reply from the owner, reaches the app within
+   * that day. Without the cap a HIGH QRIS would be served for `highTtlSeconds`, thirty days by
+   * default.
+   */
+  readonly qrisMaxTtlSeconds?: number;
 }
+
+const QRIS_TTL_LIMIT_SECONDS = 86_400;
 
 const DEFAULT_POLICY: CachePolicy = {
   enabled: true,
@@ -56,6 +69,7 @@ const DEFAULT_POLICY: CachePolicy = {
   noneTtlSeconds: 3_600,
   maxEntries: 5_000,
   transactionCheckRetentionSeconds: 7_776_000,
+  qrisMaxTtlSeconds: QRIS_TTL_LIMIT_SECONDS,
 };
 
 const DISABLED_POLICY: CachePolicy = { ...DEFAULT_POLICY, enabled: false };
@@ -74,16 +88,30 @@ function ttlSecondsFor(policy: CachePolicy, tier: RiskTier): number {
 }
 
 /**
- * The tier ladder is the whole policy — a response cannot override it. A negative configured TTL
- * clamps to zero: "immediately stale" is the only safe reading of a nonsense value, and the
- * alternative arithmetic would make the entry eternally fresh.
+ * The tier ladder, capped at `qrisMaxTtlSeconds` (never above 24 hours) when `key` came from a
+ * QRIS — a response cannot override it. Without `key` a QRIS result is not capped, so a store
+ * passes the key it reads or writes. A negative configured TTL clamps to zero: "immediately stale"
+ * is the only safe reading of a nonsense value, and the alternative arithmetic would make the entry
+ * eternally fresh.
  */
-function effectiveTtlSeconds(policy: CachePolicy, result: CheckResult): number {
-  return Math.max(0, ttlSecondsFor(policy, result.riskTier));
+function effectiveTtlSeconds(
+  policy: CachePolicy,
+  result: CheckResult,
+  key?: CheckCacheKey,
+): number {
+  const tierTtl = ttlSecondsFor(policy, result.riskTier);
+  if (key?.isQris !== true) return Math.max(0, tierTtl);
+  const cap = Math.min(policy.qrisMaxTtlSeconds ?? QRIS_TTL_LIMIT_SECONDS, QRIS_TTL_LIMIT_SECONDS);
+  return Math.max(0, Math.min(tierTtl, cap));
 }
 
-function isFresh(policy: CachePolicy, result: CheckResult, nowMs: number): boolean {
-  const ttlSeconds = effectiveTtlSeconds(policy, result);
+function isFresh(
+  policy: CachePolicy,
+  result: CheckResult,
+  nowMs: number,
+  key?: CheckCacheKey,
+): boolean {
+  const ttlSeconds = effectiveTtlSeconds(policy, result, key);
   if (ttlSeconds <= 0) return false;
   return nowMs < result.fetchedAt.getTime() + ttlSeconds * 1000;
 }
@@ -102,8 +130,8 @@ export const CachePolicy: {
   readonly disabled: CachePolicy;
   create(overrides?: Partial<CachePolicy>): CachePolicy;
   ttlSecondsFor(policy: CachePolicy, tier: RiskTier): number;
-  effectiveTtlSeconds(policy: CachePolicy, result: CheckResult): number;
-  isFresh(policy: CachePolicy, result: CheckResult, nowMs: number): boolean;
+  effectiveTtlSeconds(policy: CachePolicy, result: CheckResult, key?: CheckCacheKey): number;
+  isFresh(policy: CachePolicy, result: CheckResult, nowMs: number, key?: CheckCacheKey): boolean;
 } = {
   default: DEFAULT_POLICY,
   disabled: DISABLED_POLICY,
