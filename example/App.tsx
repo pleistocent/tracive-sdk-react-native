@@ -561,10 +561,17 @@ function Verdict({ result }: { result: CheckResult }) {
         value={result.fetchedAt.toISOString()}
         note="The age of the data, not of the answer."
       />
-      {result.qris?.merchantName !== undefined ? (
+      {result.qris !== undefined ? (
         <Fact
-          label="QRIS merchant"
-          value={[result.qris.merchantName, result.qris.city].filter(Boolean).join(' · ')}
+          label="QRIS"
+          value={[
+            result.qris.merchantName,
+            result.qris.city,
+            result.qris.criteria,
+            result.qris.acquirer,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         />
       ) : null}
       {result.disclaimer !== undefined ? (
