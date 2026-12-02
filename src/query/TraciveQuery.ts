@@ -129,9 +129,9 @@ export class TraciveQuery {
    * A QRIS, from the text a QR decoder returned. The key is the NMID inside it, so this builds
    * exactly the key {@link TraciveQuery.qrisNmid} builds for that NMID and shares its cache entries.
    *
-   * Only organisations whose agreement with Tracive covers QRIS may check one; any other gets
-   * `unsupportedInputType`. Show the answer as a warning before the user pays, and never block or
-   * hold a payment on it.
+   * In production only organisations whose agreement with Tracive covers QRIS may check one; any
+   * other gets `unsupportedInputType`. In the sandbox every organisation can try it. Show the answer
+   * as a warning before the user pays, and never block or hold a payment on it.
    *
    * @throws {TraciveQueryError} `not_a_qris`, `qris_crc_mismatch` (the QR was edited or misread),
    *   `qris_no_nmid` or `qris_not_indexed` (not a micro or small business, so never in Tracive's

@@ -14,8 +14,9 @@ one-line migration.
 ### Added
 
 - **`TraciveQuery.qris(payload)`, `.qrisNmid(nmid)` and `.qrisPan(pan)`** check a QRIS, Indonesia's
-  national merchant QR. Only organisations whose agreement with Tracive covers QRIS may use them;
-  any other gets 400 `unsupported_input_type`, which surfaces as `unsupportedInputType`.
+  national merchant QR. Every organisation may try them in the sandbox. In production only
+  organisations whose agreement with Tracive covers QRIS may use them; any other gets 400
+  `unsupported_input_type`, which surfaces as `unsupportedInputType`.
   - `qris` takes the text a QR decoder returned and keys on the NMID inside it. It refuses, before
     any request and so without a charge, a QR that is not a QRIS (`not_a_qris`), one whose CRC
     fails because it was edited or misread (`qris_crc_mismatch`), one with no NMID

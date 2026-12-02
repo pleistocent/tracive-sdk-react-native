@@ -402,8 +402,8 @@ export default function App() {
                 ))}
               </View>
               <Text style={styles.hint}>
-                A QR payload, an NMID or a PAN. Only for organisations whose agreement covers QRIS;
-                any other gets unsupportedInputType.
+                A QR payload, an NMID or a PAN. Any organisation can try it in the sandbox; in
+                production only one whose agreement covers QRIS.
               </Text>
             </>
           )}

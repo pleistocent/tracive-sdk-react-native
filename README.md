@@ -339,7 +339,7 @@ Four more are about your contract or quota rather than your code:
 
 | `error.kind`              | When                                                                                                                                                                                                            | What to do                                                                                             |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `unsupportedInputType`    | 400 on a QRIS check: your agreement with Tracive does not cover QRIS                                                                                                                                            | contact Tracive; retrying will not help                                                                |
+| `unsupportedInputType`    | 400 on a QRIS check in production: your agreement with Tracive does not cover QRIS                                                                                                                              | contact Tracive; retrying will not help                                                                |
 | `userCreditNotPermitted`  | 403 on a check: your contract does not let you charge the user's subscription credits                                                                                                                           | contact Tracive; retrying will not help                                                                |
 | `translationNotPermitted` | 403 on a `detail: 'full'` check with a non-English `locale`: your contract withholds translation, or the user has no premium subscription                                                                       | check again without `locale` for the English result                                                    |
 | `rateLimited`             | 429. When `error.isDailyQuotaExceeded` is `true`, a daily allowance is spent (the connection's daily quota, its account reads, or the sandbox org cap) and `retryAfterSeconds` points at the reset at 00:00 UTC | never retried by the SDK; wait `retryAfterSeconds`, and for the daily quota tell the user to try later |
@@ -399,8 +399,9 @@ never get.
 
 ### QRIS
 
-**Only for organisations whose agreement with Tracive covers QRIS.** Any other gets 400
-`unsupported_input_type`, which surfaces as `error.kind === 'unsupportedInputType'`.
+**In production, only for organisations whose agreement with Tracive covers QRIS.** Any other gets
+400 `unsupported_input_type`, which surfaces as `error.kind === 'unsupportedInputType'`. In the
+sandbox every organisation can try it on the test accounts.
 
 ```ts
 const query = TraciveQuery.qris(scannedText); // or qrisNmid(...), qrisPan(...)
