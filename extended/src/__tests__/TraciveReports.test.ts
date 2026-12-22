@@ -529,6 +529,17 @@ describe('submit', () => {
     });
   });
 
+  it('answers a blocked reporter as failed, not needs-consent', async () => {
+    const reports = reportsWith();
+    const draft = await preparedDraft(reports);
+    fakeNative.answers.submit = () =>
+      Promise.reject(failure('REPORTER_BLOCKED', 'Blocked.', { httpStatus: 403 }));
+    expect(await reports.submit(draft)).toMatchObject({
+      type: 'failed',
+      error: { code: 'REPORTER_BLOCKED', message: 'Blocked.', httpStatus: 403 },
+    });
+  });
+
   it('sends progress to its own call only', async () => {
     const reports = reportsWith();
     const draft = await preparedDraft(reports);

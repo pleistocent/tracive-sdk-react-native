@@ -6,6 +6,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `REPORTER_BLOCKED` in `REPORT_ERROR_CODES`, for the API's 403 `reporter_blocked`: the user's
+  Tracive account cannot send reports for now. Earlier versions read it as `SERVER`. The API gives no
+  reason or end date; the user finds them in the Tracive app. Tracive's form says "Your Tracive
+  account can’t submit reports right now. Open the Tracive app for details.", or its Indonesian
+  translation. A `switch` over `ReportErrorCode` that checks for `never` needs the new case.
+
 ## [0.3.0] — 2026-12-02
 
 ### Changed
