@@ -1,119 +1,104 @@
 # Releasing the React Native SDK
 
-A **maintainer** of this repository — `admin` or `maintain`, see [Who can release](#who-can-release) — can cut a complete release: the gates, npm, the tag
-and the GitHub release all come out of one workflow dispatch.
+One workflow dispatch by a maintainer (`admin` or `maintain`) releases both packages of this
+repository, at the same version and under one `vX.Y.Z` tag:
 
-One thing has to be set up first and it is not done yet. Read
-[Before the first release](#before-the-first-release).
+1. `@pleistocent/tracive-sdk-react-native`, from the root;
+2. `@pleistocent/tracive-sdk-extended-react-native`, from `extended/`.
+
+The first run needs [a one-off setup on npm](#setup-trusted-publishing).
 
 ## Cut a release
 
-1. **Move the entries out of `## [Unreleased]`** in `CHANGELOG.md` into a `## [0.1.1]` section,
-   bump `version` in `package.json` to match, and merge that to `main`. The changelog section
-   becomes the GitHub release body.
-2. **Actions → Release → Run workflow**, with `version` = `0.1.1` (no `v` prefix).
+All four SDKs share a version, and this one comes after two of them. Kotlin must be on Maven Central
+and Swift must have its GitHub release, because the extended package downloads from both.
 
-| Stage       | What it does                                                                                                                                     |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `preflight` | Version format, `package.json` agreement, changelog section, not already released, `NPM_TOKEN` present                                           |
-| `verify`    | The full `ci.yml` gate set on Node 20.19 and 22 — hygiene, fixture, typecheck, lint, tests with coverage, build, `publint`/`attw`, runtime audit |
-| `publish`   | `npm publish --access public`, an anonymous installability check, then tag `v0.1.1` and the GitHub release                                       |
+1. On `main`, in one commit:
+   - set `version` in `package.json`, `extended/package.json` and their two `package-lock.json` files,
+     and raise the base package's range in the `peerDependencies` of `extended/package.json`;
+   - move the entries of `CHANGELOG.md` and `extended/CHANGELOG.md` out of `## [Unreleased]` into a
+     `## [X.Y.Z] — YYYY-MM-DD` section. Both need one, even if it only says that the version moves
+     with the other package. The two sections become the GitHub release's body;
+   - put the SHA-256 of the Swift release's `TraciveReportCore.xcframework.zip` in
+     `extended/ios/TraciveReportCore.sha256`.
+2. **Actions → Release → Run workflow**, with `version` = `X.Y.Z`, no `v`. Tick `dry_run` first to run
+   every check and pack both packages without publishing or tagging anything.
+3. After the release, lock the base package that `extended/` now resolves to, and commit it:
 
-**Rehearse with `dry_run`** — same checks, packs the tarball and prints its contents, publishes
-nothing and tags nothing. It is the only mode that works before the setup below is done.
+   ```sh
+   cd extended
+   npm install --package-lock-only --ignore-scripts
+   git commit -m "chore(extended): lock the released base SDK" package-lock.json
+   ```
 
-## The restricted-package trap, and what now catches it
+   Do not add `--legacy-peer-deps` here: it rewrites the whole lockfile.
 
-`CONTRIBUTING.md` has said from the start that the first publish should be a human action, because
-a scoped package publishes as **restricted** by default and `publishConfig.access` failing silently
-produces a private package. That is a real failure and it is quiet: `npm publish` succeeds, the
-version appears on the registry, everything looks released — and `npm install` from outside the org
-returns 404.
+| Stage       | What it does                                                                                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authorize` | Refuses anyone who is not `admin` or `maintain`                                                                                                                |
+| `preflight` | Refuses a version that a `package.json` or changelog disagrees with, that is already tagged or on npm, or whose Kotlin artifact or Swift checksum is not there |
+| `verify`    | Everything in `ci.yml`, with the pod's Swift sources compared with the Swift tag `X.Y.Z`                                                                       |
+| `publish`   | Builds both, publishes the base, waits until npm serves it to anyone, does the same for the extended package, then tags and creates the GitHub release         |
 
-The workflow answers it in two places rather than trusting one:
+## Setup: trusted publishing
 
-- `npm publish --access public`, passed explicitly even though `publishConfig.access` already says
-  it. Saying it twice costs nothing.
-- **An anonymous fetch of the published version afterwards.** No credentials, retried for 75
-  seconds. A restricted package answers 404 to that request — the same 404 a partner would get — so
-  the check fails on exactly the condition it exists to find, rather than passing because the
-  publish step returned 0.
+The workflow holds no npm token. npm accepts the publish because it comes from `release.yml` in this
+repository, which is [trusted publishing](https://docs.npmjs.com/trusted-publishers). A stored token is
+not an alternative: npm [removes direct publishing with one](https://docs.npmjs.com/about-access-tokens)
+in January 2027.
 
-If it ever does fire, the fix is `npm access public @tracive/sdk-react-native`.
+An owner sets it up on npmjs.com, **once for each of the two packages**, under Settings → Trusted
+publisher → GitHub Actions:
 
-## What the workflow will refuse to do
+| Field                | Value                                       |
+| -------------------- | ------------------------------------------- |
+| Organization or user | the owner in this repository's GitHub URL   |
+| Repository           | `tracive-sdk-react-native`                  |
+| Workflow filename    | `release.yml`                               |
+| Environment name     | empty                                       |
+| Allowed actions      | tick `npm publish`; it is not on by default |
 
-- **Release a version that is not `x.y.z`**, or one where `package.json` disagrees with the version
-  you typed. npm publishes what `package.json` says; a mismatch would put one version on the
-  registry under another version's tag.
-- **Release a version with no changelog section.**
-- **Release a version that already has a tag, or is already on npm.** A published version can be
-  deprecated but not replaced; unpublish exists only for 72 hours and removes the whole version.
-- **Run without `NPM_TOKEN`.**
+- **Do it within two days of a real release.** npm drops a new configuration that has not published by
+  then, and a dry run does not count.
+- npm does not check these values when they are saved. A wrong one shows up as `ENEEDAUTH` or `E404` at
+  the publish step.
 
-## Before the first release
-
-### 1. The `@tracive` scope has to exist on npm
-
-`@tracive/sdk-react-native` is not on the registry, and neither is the scope. Creating an npm
-organisation is a manual, one-off action — a workflow cannot do it, and it is the part of
-"first publish is a human action" that stays human.
-
-### 2. Add `NPM_TOKEN`
-
-Settings → Secrets and variables → Actions. Needs repository **admin** rights.
-
-| Secret      | What it is                                                              | Where it comes from                                       |
-| ----------- | ----------------------------------------------------------------------- | --------------------------------------------------------- |
-| `NPM_TOKEN` | A **granular access token** with read-and-write on the `@tracive` scope | npmjs.com → Access Tokens → Generate New Token → Granular |
-
-Use a granular token scoped to `@tracive`, not a classic automation token: a classic token can
-publish anything the account can, which is far more than this workflow needs.
-
-**Once the package exists, consider replacing the token with trusted publishing.** npm supports
-OIDC from GitHub Actions, which removes the long-lived credential entirely — but like everything
-else on the package's settings page it can only be configured for a package that already exists,
-so it is an upgrade for later rather than a way to start.
-
-## Provenance
-
-Not enabled. `--provenance` requires a public repository, and this one is private; turning it on
-would fail the publish rather than add anything. When the repository goes public it is one flag
-plus `id-token: write` on the publish job.
-
-## Who can release
-
-The `authorize` job runs first and fails the workflow unless the person who dispatched it is
-`admin` or `maintain` on this repository. `workflow_dispatch` already requires write access, so
-what this adds is the gap between "anyone who can push" and "someone who owns this package" — and
-for an SDK that ships into partner apps, those are not the same set.
-A published npm version cannot be replaced.
-
-The native way to express this would be a GitHub
-[environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-with required reviewers, which would also give an approve button. It is not available: environments
-on a **private** repository need GitHub Pro or Team, and the `pleistocent` organisation is on Free.
-If the plan changes, an environment is the better mechanism — it is enforced by GitHub rather than
-by a step, and it survives someone editing the workflow.
-
-Granting a collaborator `maintain` rather than `write` is what makes them a releaser. Both current
-collaborators are `admin`, so the rule changes nothing today; it is there for the first person
-added with `write`.
+npm checks the workflow's filename, not its branch, so anyone with write access could dispatch an
+edited copy without the `authorize` job. To close that, create a GitHub environment with required
+reviewers, name it in the `publish` job, and enter it as the environment name on npm.
 
 ## When something goes half-wrong
 
-**Publish succeeded, tagging failed.** The package is on npm and cannot be replaced. Re-running is
-blocked, correctly, by the "already on npm" check. Push the tag and cut the release by hand:
+**Use "Re-run failed jobs" on the same run**, within 30 days. It uses the same commit, skips a package
+that npm already serves, and leaves an existing tag or GitHub release alone. That covers:
 
-```bash
-git tag -a v0.1.1 -m v0.1.1 <the SHA the run used>
-git push origin v0.1.1
-gh release create v0.1.1 --title v0.1.1 --notes-file <the changelog section> --verify-tag
+- the base package was published and the extended one failed;
+- npm took longer than ten minutes to serve a version;
+- both packages are out, but the tag or the GitHub release is missing.
+
+"Re-run all jobs" and a new dispatch do not work here: `preflight` refuses a version that is already on
+npm.
+
+**By hand**, if the run can no longer be re-run. Start from a clean checkout of the commit the run used,
+logged in to npm as an owner, and do only the steps that are missing:
+
+```sh
+# The extended package, once npm serves the base at X.Y.Z
+npm ci --ignore-scripts && npm run build
+cd extended
+npm ci --ignore-scripts --legacy-peer-deps && npm run setup:local && npm publish --auth-type=web
+cd ..
+
+# The tag and the GitHub release, once npm serves both
+git tag -a vX.Y.Z -m "@pleistocent/tracive-sdk-react-native and @pleistocent/tracive-sdk-extended-react-native X.Y.Z"
+git push origin refs/tags/vX.Y.Z
+gh release create vX.Y.Z --title X.Y.Z --notes-file <the two changelog sections> --verify-tag
 ```
 
-**The gates failed.** Nothing was published and nothing was tagged. Fix and dispatch again with the
-same version.
+**The extended package cannot be published from that commit**, because its code is at fault. Leave the
+base as it is, fix it, and release the next version of both.
 
-**A broken version reached npm.** Within 72 hours `npm unpublish @tracive/sdk-react-native@0.1.1`
-removes it, and doing so burns the version number for good. After that,
-`npm deprecate @tracive/sdk-react-native@0.1.1 "<why>"` and ship a patch.
+**A gate failed before the publish.** Nothing is out. Fix it and dispatch the same version again.
+
+**A broken version reached npm.** Deprecate it with `npm deprecate <package>@X.Y.Z "<why>"` and release
+the next one. A version number can never be reused, even after an unpublish.
