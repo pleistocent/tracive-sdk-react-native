@@ -21,7 +21,7 @@ and Swift must have its GitHub release, because the extended package downloads f
      with the other package. The two sections become the GitHub release's body;
    - put the SHA-256 of the Swift release's `TraciveReportCore.xcframework.zip` in
      `extended/ios/TraciveReportCore.sha256`.
-2. **Actions → Release → Run workflow**, with `version` = `X.Y.Z`, no `v`. Tick `dry_run` first to run
+2. **Actions → Release → Run workflow** on `main`, with `version` = `X.Y.Z`, no `v`. Tick `dry_run` first to run
    every check and pack both packages without publishing or tagging anything.
 3. After the release, lock the base package that `extended/` now resolves to, and commit it:
 
