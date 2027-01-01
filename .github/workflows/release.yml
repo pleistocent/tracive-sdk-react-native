@@ -1,0 +1,312 @@
+name: Release
+
+# One dispatch cuts a whole release: the gates, both npm packages, the tag, the GitHub release.
+# Kotlin and Swift must have released the same version first. See docs/RELEASING.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 0.5.0 — no "v" prefix'
+        required: true
+        type: string
+      dry_run:
+        description: 'Run every check and pack both packages, but publish nothing and tag nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # A published npm version cannot be replaced, so two runs of the same version must never overlap.
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  # `workflow_dispatch` already requires write access; this narrows it to admin and maintain. It
+  # fails closed: an API error stops the release.
+  authorize:
+    name: Authorize
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: A release is cut from main
+        if: ${{ !inputs.dry_run }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Dispatched on $GITHUB_REF — a release is cut from main; only a dry run may use another branch"
+            exit 1
+          fi
+
+      - name: Only a maintainer may cut a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.triggering_actor }}
+          REPO: ${{ github.repository }}
+        run: |
+          role="$(gh api "repos/$REPO/collaborators/$ACTOR/permission" --jq '.role_name')"
+          case "$role" in
+            admin|maintain)
+              echo "$ACTOR is '$role' on $REPO"
+              ;;
+            *)
+              echo "::error::$ACTOR is '$role' on $REPO — cutting a release is limited to admin and maintain"
+              exit 1
+              ;;
+          esac
+
+  preflight:
+    name: Preflight
+    needs: authorize
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Without the tags, the "already released" check below cannot see them.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Validate the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid version — expected x.y.z"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Releasing $VERSION"
+
+      - name: Both package.json files agree this is the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # npm publishes whatever package.json says, not what the dispatch said.
+          for dir in . extended; do
+            DECLARED="$(node -p "require('./$dir/package.json').version")"
+            if [ "$DECLARED" != "$VERSION" ]; then
+              echo "::error::$dir/package.json says $DECLARED but this run asked for $VERSION"
+              exit 1
+            fi
+          done
+
+      - name: Both changelogs have a section for this version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # The two sections become the body of the GitHub release.
+          : > release-notes.md
+          for dir in . extended; do
+            awk -v head="## [$VERSION]" '
+              index($0, head) == 1 { inside = 1; next }
+              inside && (index($0, "## ") == 1 || $0 ~ /^\[[^]]+\]: /) { exit }
+              inside { print }
+            ' "$dir/CHANGELOG.md" > section.md
+            if ! grep -q '[^[:space:]]' section.md; then
+              echo "::error::$dir/CHANGELOG.md has no '## [$VERSION]' section, or it is empty — move the entries out of [Unreleased] first"
+              exit 1
+            fi
+            {
+              echo "## $(node -p "require('./$dir/package.json').name")"
+              cat section.md
+              echo
+            } >> release-notes.md
+          done
+          cat release-notes.md
+
+      - name: This version has not been released already
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::Tag v$VERSION already exists — bump the version"
+            exit 1
+          fi
+          for dir in . extended; do
+            # The name npm will publish under, so this can never ask about another package.
+            NAME="$(node -p "require('./$dir/package.json').name")"
+            code="$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$NAME/$VERSION" || true)"
+            case "$code" in
+              404) echo "$NAME@$VERSION is not on npm yet" ;;
+              200)
+                echo "::error::$NAME@$VERSION is already on npm and cannot be replaced — bump the version, or see 'When something goes half-wrong' in docs/RELEASING.md"
+                exit 1
+                ;;
+              *)
+                echo "::error::Could not tell whether $NAME@$VERSION is on npm (HTTP $code) — try again"
+                exit 1
+                ;;
+            esac
+          done
+
+      # The extended package's native code comes from the other two SDKs' releases of this version.
+      - name: Kotlin and Swift have released this version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pom="https://repo1.maven.org/maven2/com/pleistocent/tracive-sdk-extended-ui/$VERSION/tracive-sdk-extended-ui-$VERSION.pom"
+          if ! curl -fsSL --retry 3 -o /dev/null "$pom"; then
+            echo "::error::Maven Central does not serve $pom — release the Kotlin SDK first"
+            exit 1
+          fi
+          zip="https://github.com/pleistocent/tracive-sdk-swift/releases/download/$VERSION/TraciveReportCore.xcframework.zip"
+          if ! curl -fsSL --retry 3 -o "$RUNNER_TEMP/core.zip" "$zip"; then
+            echo "::error::Could not download $zip — release the Swift SDK first"
+            exit 1
+          fi
+          pinned="$(tr -d '[:space:]' < extended/ios/TraciveReportCore.sha256)"
+          actual="$(sha256sum "$RUNNER_TEMP/core.zip" | cut -d' ' -f1)"
+          if [ "$actual" != "$pinned" ]; then
+            echo "::error::The Swift release's zip has SHA-256 $actual but extended/ios/TraciveReportCore.sha256 pins $pinned"
+            exit 1
+          fi
+          echo "The XCFramework matches its pinned checksum"
+
+      - name: Keep the release notes for the publish job
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          # As long as GitHub allows a re-run, which is how a half-finished release is completed.
+          retention-days: 30
+
+  # CI is not automatic in this repository, so without this a release could be cut from code
+  # nothing has ever checked.
+  verify:
+    name: Verify
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+    with:
+      swift-ref: ${{ needs.preflight.outputs.version }}
+
+  # Safe to re-run after a failure: each step skips what an earlier attempt already finished.
+  publish:
+    name: Publish
+    needs: [preflight, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      # The tag and the GitHub release.
+      contents: write
+      # npm trusted publishing. There is no npm token in this repository.
+      id-token: write
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Trusted publishing needs Node 22.14 and npm 11.5.1, and Node 24 ships that npm. `verify`
+          # has already built the package on the oldest Node it supports.
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+
+      # Both packages are built before either is published, so a build failure cannot leave the base
+      # out alone. The flags are explained in ci.yml.
+      - name: Install and build both packages
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          cd extended
+          npm ci --ignore-scripts --legacy-peer-deps
+          npm run setup:local
+          npm run build
+
+      - name: Pack without publishing
+        if: ${{ inputs.dry_run }}
+        run: |
+          npm pack --dry-run --ignore-scripts
+          cd extended
+          npm pack --dry-run --ignore-scripts
+
+      - name: Publish the base package, then the extended one
+        if: ${{ !inputs.dry_run }}
+        env:
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          # Asked without credentials: a package that published as restricted answers 404 here, as it
+          # would to a partner's `npm install`.
+          served() {
+            [ "$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$1/$VERSION")" = 200 ]
+          }
+          for dir in . extended; do
+            NAME="$(node -p "require('./$dir/package.json').name")"
+            # Preflight proved it was absent, so on a re-run it came from an earlier attempt.
+            if [ "$RUN_ATTEMPT" -gt 1 ] && served "$NAME"; then
+              echo "$NAME@$VERSION is already on npm — skipping"
+              continue
+            fi
+            # `--ignore-scripts` because `prepare` would build a second time.
+            (cd "$dir" && npm publish --access public --ignore-scripts)
+            for attempt in $(seq 40); do
+              if served "$NAME"; then
+                echo "$NAME@$VERSION is installable by anyone"
+                continue 2
+              fi
+              echo "Attempt $attempt: npm does not serve $NAME@$VERSION yet"
+              sleep 15
+            done
+            echo "::error::npm still does not serve $NAME@$VERSION after 10 minutes. If it published as restricted, run: npm access set status=public $NAME — then re-run the failed jobs"
+            exit 1
+          done
+
+      # After npm, not before: a tag can be added later, an npm version cannot be replaced.
+      - name: Tag and create the GitHub release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          # An annotated tag lists twice, the commit it points at last.
+          tagged="$(git ls-remote origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}" | tail -n 1 | cut -f1)"
+          if [ -z "$tagged" ]; then
+            base="$(node -p "require('./package.json').name")"
+            extended="$(node -p "require('./extended/package.json').name")"
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -a "v$VERSION" -m "$base and $extended $VERSION" "$SHA"
+            git push origin "refs/tags/v$VERSION"
+          elif [ "$tagged" != "$SHA" ]; then
+            echo "::error::Tag v$VERSION points at $tagged, not at $SHA, which npm was published from"
+            exit 1
+          fi
+          if ! gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release create "v$VERSION" \
+              --title "$VERSION" \
+              --notes-file release-notes.md \
+              --verify-tag
+          fi
+
+      - name: Summary
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "### Dry run of $VERSION"
+              echo
+              echo "Every gate passed and both packages packed. Nothing was published or tagged."
+            else
+              echo "### Released $VERSION"
+              echo
+              for dir in . extended; do
+                NAME="$(node -p "require('./$dir/package.json').name")"
+                echo "- [$NAME](https://www.npmjs.com/package/$NAME/v/$VERSION)"
+              done
+              echo "- [GitHub release](https://github.com/$REPO/releases/tag/v$VERSION)"
+              echo
+              echo "Left to do by hand: lock the released base in \`extended/\`, see docs/RELEASING.md."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

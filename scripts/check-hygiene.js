@@ -132,10 +132,12 @@ const ALLOWED_PLEISTOCENT_PATTERNS = [
   /Copyright \d{4} (?:PT )?Pleistocent(?:[A-Za-z ]*)?(?![A-Za-z0-9._-])/g,
   /com\.pleistocent\.tracive(?:\.[A-Za-z0-9_]+)*(?![A-Za-z0-9._-])/g,
   // What the extended package's native side depends on, the Maven Local filter its Expo plugin
-  // writes, and where its pod fetches the XCFramework. Exact, so the group with any other artifact
-  // and any other path on the Swift repository still fail.
+  // writes, where its pod fetches the XCFramework, and where a release looks that artifact up on
+  // Maven Central. Exact, so the group with any other artifact and any other path on the Swift
+  // repository still fail.
   /com\.pleistocent:tracive-sdk-extended-ui(?![A-Za-z0-9._-])/g,
   /includeGroup\("com\.pleistocent"\)/g,
+  /repo1\.maven\.org\/maven2\/com\/pleistocent\/tracive-sdk-extended-ui(?![A-Za-z0-9._-])/g,
   /github\.com\/pleistocent\/tracive-sdk-swift\/releases\/download(?![A-Za-z0-9._-])/g,
   /github\.com\/pleistocent\/tracive-sdk-react-native(\.git)?(?![A-Za-z0-9._-])/g,
   /pleistocent\/tracive-sdk-react-native(?![A-Za-z0-9._-])/g,

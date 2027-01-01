@@ -33,9 +33,9 @@ strings or commit messages — may name any of the following:
 Say **"the Tracive API"** or **"the server"**. Say **"record key"**. Say **"phase 1" / "phase 2"**.
 
 Android application ids are exempt, production and sandbox alike, plus this repository's own GitHub
-path and four exact values for the package in `extended/`: its npm name, its Maven Central artifact,
-the Maven Local filter its Expo plugin writes, and the releases path of the public Swift SDK, where
-its XCFramework is fetched from. Withholding an application id protects nothing: each authorize host
+path and five exact values for the package in `extended/`: its npm name, its Maven Central artifact,
+that artifact's path on repo1, the Maven Local filter its Expo plugin writes, and the releases path
+of the public Swift SDK, where its XCFramework is fetched from. Withholding an application id protects nothing: each authorize host
 publishes its own, and its signing-certificate fingerprints, at `/.well-known/assetlinks.json`,
 because that is what an App Link association is. This rule used to ban the sandbox id on the grounds
 that naming one "only discloses that it exists"; that reason was void from the day the sandbox App
@@ -238,6 +238,8 @@ hidden inside a percentage.
 
 ## Publishing
 
-First publish is a human action. A scoped package publishes as restricted by default, and
-`publishConfig.access` failing silently produces a private package — which is exactly the step that
-should not happen unattended.
+A maintainer cuts a release with one workflow dispatch: see [docs/RELEASING.md](docs/RELEASING.md).
+
+A scoped package publishes as restricted by default, and the publish still reports success. So the
+workflow passes `--access public`, then fetches each published version from the registry
+**anonymously**. A restricted package answers 404 to that request, and the job fails.
